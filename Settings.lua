@@ -119,6 +119,7 @@ function addon.CreateSettings()
 
     label("Poison preferences", "GameFontNormalLarge", 16, -260)
     label("Click an icon to include it in that hand's menu.", "GameFontHighlightSmall", 16, -282)
+    label("Shift-click a poison in the menu to apply it once.", "GameFontHighlightSmall", 290, -282)
     for column, slot in ipairs({16, 17}) do
         local x = column == 1 and 16 or 270
         label(slot == 16 and "Main hand" or "Off hand", "GameFontNormal", x, -310)

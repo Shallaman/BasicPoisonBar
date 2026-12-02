@@ -108,7 +108,11 @@ function addon.SetUnlocked(value)
     movement()
 end
 
-local menu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+local menu = CreateFrame("Frame", nil, UIParent, rogue and "BackdropTemplate,SecureHandlerStateTemplate" or "BackdropTemplate")
+if rogue then
+    menu:SetAttribute("_onstate-combat", 'if newstate == "1" then self:Hide() end')
+    RegisterStateDriver(menu, "combat", "[combat] 1; 0")
+end
 menu:SetFrameStrata("DIALOG")
 menu:SetClampedToScreen(true)
 menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
@@ -120,6 +124,7 @@ empty:SetPoint("CENTER")
 empty:SetText("No eligible poisons in bags")
 local rows = {}
 local rankRows = {}
+local prepareTemporary, finishTemporary
 
 local function renderMenu()
     if not menu:IsShown() then return end
@@ -159,7 +164,7 @@ local function renderMenu()
 end
 
 for i, family in ipairs(addon.families) do
-    local row = CreateFrame("Button", nil, menu)
+    local row = CreateFrame("Button", nil, menu, rogue and "SecureActionButtonTemplate" or nil)
     rows[i] = row
     row:SetSize(213, 26)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -171,7 +176,21 @@ for i, family in ipairs(addon.families) do
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
     row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     row.count:SetPoint("RIGHT", -4, 0)
-    row:SetScript("OnClick", function(_, mouse)
+    row:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(family.key .. " Poison")
+        GameTooltip:AddLine("Click to set preference.", 1, 1, 1)
+        GameTooltip:AddLine("Shift-click to apply once.", 1, 1, 1)
+        GameTooltip:AddLine("Right-click to choose a rank.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    row:HookScript("PreClick", function(self, mouse) prepareTemporary(self, mouse, family.key) end)
+    row:HookScript("PostClick", function(self, mouse)
+        if mouse == "LeftButton" and IsShiftKeyDown() then
+            finishTemporary(self, family.key)
+            return
+        end
         if mouse == "RightButton" then
             for _, rankRow in ipairs(rankRows) do rankRow:Hide(); rankRow.family = nil end
             expanded = expanded == family.key and nil or family.key
@@ -186,7 +205,7 @@ for i, family in ipairs(addon.families) do
 end
 
 for i = 1, 6 do
-    local row = CreateFrame("Button", nil, menu)
+    local row = CreateFrame("Button", nil, menu, rogue and "SecureActionButtonTemplate" or nil)
     rankRows[i] = row
     row:SetSize(200, 26)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
@@ -194,7 +213,20 @@ for i = 1, 6 do
     row.name:SetPoint("LEFT", 3, 0)
     row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     row.count:SetPoint("RIGHT", -4, 0)
-    row:SetScript("OnClick", function(self)
+    row:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(self.itemID)
+        GameTooltip:AddLine("Click to set preference. Shift-click to apply once.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    row:RegisterForClicks("LeftButtonUp")
+    row:HookScript("PreClick", function(self, mouse) prepareTemporary(self, mouse, self.family, self.itemID) end)
+    row:HookScript("PostClick", function(self, mouse)
+        if mouse == "LeftButton" and IsShiftKeyDown() then
+            finishTemporary(self, self.family)
+            return
+        end
         local hand = prefs()[menu.slot]
         hand.selected, hand.rankID = self.family, self.itemID
         expanded = nil
@@ -237,6 +269,53 @@ local function disarm(button)
     button:SetAttribute("type1", nil)
     button:SetAttribute("item1", nil)
     button:SetAttribute("target-slot1", nil)
+    button:SetAttribute("*type1", nil)
+    button:SetAttribute("*item1", nil)
+    button:SetAttribute("*target-slot1", nil)
+end
+
+prepareTemporary = function(button, mouse, family, exactID)
+    button.temporaryItem = nil
+    if mouse ~= "LeftButton" or not IsShiftKeyDown() or InCombatLockdown() then return end
+    if not preview then
+        disarm(button)
+        if not equippedWeapon(menu.slot) or SpellIsTargeting() or CursorHasItem() or CursorHasSpell() then return end
+        scanStock()
+    end
+    local item
+    for _, rank in ipairs(ranks[family] or {}) do
+        if not exactID or rank.id == exactID then item = rank; break end
+    end
+    if not item then return end
+    button.temporaryItem = item
+    if not preview then
+        button:SetAttribute("*item1", "item:" .. item.id)
+        button:SetAttribute("*target-slot1", menu.slot)
+        button:SetAttribute("*type1", "item")
+    end
+end
+
+finishTemporary = function(button, family)
+    local item = button.temporaryItem
+    if not InCombatLockdown() and not preview then disarm(button) end
+    if not item then
+        UIErrorsFrame:AddMessage("Poison is unavailable or the weapon cannot be targeted.", 1, .8, .2)
+        return
+    end
+    if preview then
+        preview.applied[menu.slot] = { id = item.id, expires = GetTime() + 1800 }
+        item.count = item.count - 1
+        if item.count == 0 then
+            for i, rank in ipairs(ranks[family]) do
+                if rank == item then table.remove(ranks[family], i); break end
+            end
+            stock[family] = ranks[family][1]
+        end
+        addon.RefreshEnchant(hands[menu.slot])
+        addon.RefreshWarning()
+    end
+    button.temporaryItem = nil
+    menu:Hide()
 end
 
 local function prepare(button, mouse)
@@ -473,7 +552,7 @@ local function onEvent(_, event)
             for _, slot in ipairs(slots) do addon.RefreshEnchant(hands[slot]) end
         end)
     end
-    if event == "PLAYER_REGEN_DISABLED" then menu:Hide() end
+    if event == "PLAYER_REGEN_DISABLED" and not rogue then menu:Hide() end
     movement()
     if not queued then
         queued = true
