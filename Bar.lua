@@ -82,6 +82,12 @@ local function scanStock()
 end
 
 local editing, unlocked
+local function updateVisibility(button, seconds, poisoned)
+    local db = prefs()
+    local hidden = db.hideActive and poisoned and seconds and seconds > (db.hideMinutes or 10) * 60
+    hidden = hidden and not button.hovered and not editing and not unlocked
+    button.visual:SetAlpha(hidden and 0 or 1)
+end
 local function stopMoving()
     if not bar.dragging then return end
     bar:StopMovingOrSizing()
@@ -107,6 +113,7 @@ handle:SetScript("OnDragStop", stopMoving)
 function addon.SetUnlocked(value)
     unlocked = value
     movement()
+    addon.RefreshTimers()
 end
 
 local menu = CreateFrame("Frame", nil, UIParent, rogue and "BackdropTemplate,SecureHandlerStateTemplate" or "BackdropTemplate")
@@ -507,6 +514,7 @@ function addon.RefreshEnchant(button)
         button.missingActive, button.missingStyle = missing, style
     end
     button.time:SetText(addon.FormatDuration(seconds, prefs().timerStyle))
+    updateVisibility(button, seconds, id ~= nil)
 end
 
 function addon.RefreshTimers()
@@ -520,26 +528,31 @@ local function createHand(slot, index)
     b:SetPoint("LEFT", (index - 1) * 50, 0)
     b:SetAttribute("useOnKeyDown", false)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.visual = CreateFrame("Frame", nil, b)
+    b.visual:SetAllPoints()
+    b.visual:EnableMouse(false)
+    b.icon = b.visual:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
-    b.missing, b.missingAnimation, b.missingFade = addon.CreateMissingIndicator(b)
-    b.badge = b:CreateTexture(nil, "OVERLAY")
+    b.missing, b.missingAnimation, b.missingFade = addon.CreateMissingIndicator(b.visual)
+    b.badge = b.visual:CreateTexture(nil, "OVERLAY")
     b.badge:SetSize(19, 19)
     b.badge:SetPoint("TOPRIGHT")
-    b.chevron = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    b.chevron = b.visual:CreateTexture(nil, "OVERLAY", nil, 7)
     b.chevron:SetPoint("BOTTOMRIGHT", b.badge, "BOTTOMRIGHT", 1, -3)
     b.chevron:SetSize(8, 3)
     b.chevron:SetColorTexture(1, .12, .12, 1)
     b.chevron:Hide()
-    b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.time = b.visual:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.time:SetPoint("BOTTOM", 0, 1)
-    local label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local label = b.visual:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", b, "BOTTOM", 0, -1)
     label:SetText(slot == 16 and "MH" or "OH")
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     b:HookScript("PreClick", prepare)
     b:HookScript("PostClick", afterClick)
     b:SetScript("OnEnter", function()
+        b.hovered = true
+        b.visual:SetAlpha(1)
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
         if not GameTooltip:SetInventoryItem("player", slot) then GameTooltip:SetText(slot == 16 and "Main hand" or "Off hand") end
         local key = prefs()[slot].selected
@@ -548,7 +561,11 @@ local function createHand(slot, index)
         GameTooltip:AddLine("Right-click to choose. Left-click to apply.", 1, 1, 1)
         GameTooltip:Show()
     end)
-    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:SetScript("OnLeave", function()
+        b.hovered = false
+        addon.RefreshEnchant(b)
+        GameTooltip_Hide()
+    end)
     hands[slot] = b
     if rogue then
         local combatMenu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate,SecureHandlerStateTemplate")
@@ -638,8 +655,8 @@ local function onEvent(_, event)
         placeBar()
         bar:Show()
         addon.CreateSettings()
-        EventRegistry:RegisterCallback("EditMode.Enter", function() editing = true; movement() end, bar)
-        EventRegistry:RegisterCallback("EditMode.Exit", function() editing = false; movement() end, bar)
+        EventRegistry:RegisterCallback("EditMode.Enter", function() editing = true; movement(); addon.RefreshTimers() end, bar)
+        EventRegistry:RegisterCallback("EditMode.Exit", function() editing = false; movement(); addon.RefreshTimers() end, bar)
         for _, name in ipairs({"BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP",
             "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}) do
             events:RegisterEvent(name)

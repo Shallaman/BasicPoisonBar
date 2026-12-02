@@ -6,6 +6,8 @@ Right-click a weapon to choose a poison from your bags. Left-click the weapon to
 
 Open **Settings → AddOns → Basic Poison Bar** to choose which poisons appear for each hand, change the icon layout and timers, configure missing-poison and low-stock indicators, and allow lower-rank fallback. Move the bar in Edit Mode or with the unlock control.
 
+Optionally hide each coated weapon while its poison has more than the chosen number of minutes remaining. Hover over the slot to reveal it.
+
 Use `/bpb preview` to try the interface with sample poisons on any class. Run the command again to exit preview.
 
 Poison application requires an equipped weapon, a usable poison in your bags, and a player click. The bar prepares each hand's preference and available temporary choices before combat. In combat, right-click a weapon and Shift-click a prepared poison rank to apply it once. Counts and available choices refresh after combat.
