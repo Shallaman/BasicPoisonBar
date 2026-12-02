@@ -7,7 +7,8 @@ end
 addon.GetPrefs = prefs
 
 local slots = {16, 17}
-local hands, stock, totals = {}, {}, {}
+local hands, stock, totals, ranks = {}, {}, {}, {}
+local expanded
 local bar = CreateFrame("Frame", nil, UIParent)
 bar:Hide()
 bar:SetSize(94, 44)
@@ -53,7 +54,10 @@ function addon.RefreshWarning()
         if key and not seen[key] then
             seen[key] = true
             local count
-            if preview then count = stock[key] and stock[key].count or 0 else count = totals[key] end
+            if preview then
+                count = 0
+                for _, rank in ipairs(ranks[key] or {}) do count = count + rank.count end
+            else count = totals[key] end
             if count and count < (db.warningThreshold or addon.defaultThreshold) then
                 labels[#labels + 1] = key .. " " .. count
             end
@@ -72,7 +76,7 @@ function addon.RefreshWarning()
 end
 
 local function scanStock()
-    if preview then stock = preview.stock else stock, totals = addon.ScanStock() end
+    if preview then stock, ranks = preview.stock, preview.ranks else stock, totals, ranks = addon.ScanStock() end
     addon.RefreshWarning()
 end
 
@@ -115,11 +119,13 @@ local empty = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 empty:SetPoint("CENTER")
 empty:SetText("No eligible poisons in bags")
 local rows = {}
+local rankRows = {}
 
 local function renderMenu()
     if not menu:IsShown() then return end
     local prefs = prefs()[menu.slot]
     local n = 0
+    for _, row in ipairs(rankRows) do row:Hide(); row.family = nil end
     for i, family in ipairs(addon.families) do
         local row, item = rows[i], stock[family.key]
         if item and not prefs.hidden[family.key] then
@@ -131,6 +137,19 @@ local function renderMenu()
             if prefs.selected == family.key then row:LockHighlight() else row:UnlockHighlight() end
             row:Show()
             n = n + 1
+            if expanded == family.key then
+                for rankIndex, rank in ipairs(ranks[family.key] or {}) do
+                    local choice = rankRows[rankIndex]
+                    choice:ClearAllPoints()
+                    choice:SetPoint("TOPLEFT", 17, -5 - n * 27)
+                    choice.name:SetText(rank.name .. " (Rank " .. rank.rank .. ")")
+                    choice.count:SetText(rank.count)
+                    choice.itemID = rank.id
+                    choice.family = family.key
+                    choice:Show()
+                    n = n + 1
+                end
+            end
         else
             row:Hide()
         end
@@ -143,6 +162,7 @@ for i, family in ipairs(addon.families) do
     local row = CreateFrame("Button", nil, menu)
     rows[i] = row
     row:SetSize(213, 26)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(23, 23)
@@ -151,11 +171,51 @@ for i, family in ipairs(addon.families) do
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
     row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     row.count:SetPoint("RIGHT", -4, 0)
-    row:SetScript("OnClick", function()
+    row:SetScript("OnClick", function(_, mouse)
+        if mouse == "RightButton" then
+            for _, rankRow in ipairs(rankRows) do rankRow:Hide(); rankRow.family = nil end
+            expanded = expanded == family.key and nil or family.key
+            renderMenu()
+            return
+        end
         prefs()[menu.slot].selected = family.key
+        prefs()[menu.slot].rankID = nil
         addon.RefreshWarning()
         menu:Hide()
     end)
+end
+
+for i = 1, 6 do
+    local row = CreateFrame("Button", nil, menu)
+    rankRows[i] = row
+    row:SetSize(200, 26)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name:SetPoint("LEFT", 3, 0)
+    row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    row.count:SetPoint("RIGHT", -4, 0)
+    row:SetScript("OnClick", function(self)
+        local hand = prefs()[menu.slot]
+        hand.selected, hand.rankID = self.family, self.itemID
+        expanded = nil
+        addon.RefreshWarning()
+        menu:Hide()
+    end)
+    row:Hide()
+end
+
+local function selectedStock(hand)
+    local available = ranks[hand.selected] or {}
+    if not hand.rankID then return available[1] end
+    local desired
+    for _, family in ipairs(addon.families) do
+        if family.key == hand.selected then
+            for i, rank in ipairs(family) do if rank[1] == hand.rankID then desired = i end end
+        end
+    end
+    for _, rank in ipairs(available) do
+        if rank.id == hand.rankID or (prefs().allowLower and desired and rank.rank < desired) then return rank end
+    end
 end
 
 function addon.FiltersChanged(slot, family)
@@ -192,7 +252,7 @@ local function prepare(button, mouse)
         return
     end
     scanStock()
-    local item = stock[prefs.selected]
+    local item = selectedStock(prefs)
     if not item then
         UIErrorsFrame:AddMessage("No usable rank of the selected poison in your bags.", 1, .8, .2)
         return
@@ -210,11 +270,14 @@ local function afterClick(button, mouse)
     if preview and mouse == "LeftButton" then
         menu:Hide()
         local family = preview.prefs[button.slot].selected
-        local item = stock[family]
+        local item = selectedStock(preview.prefs[button.slot])
         if item then
             preview.applied[button.slot] = { id = item.id, expires = GetTime() + 1800 }
             item.count = item.count - 1
-            if item.count == 0 then stock[family] = nil end
+            if item.count == 0 then
+                for i, rank in ipairs(ranks[family]) do if rank == item then table.remove(ranks[family], i); break end end
+                stock[family] = ranks[family][1]
+            end
             addon.RefreshEnchant(button)
             addon.RefreshWarning()
         else
@@ -227,6 +290,8 @@ local function afterClick(button, mouse)
     if menu:IsShown() and menu.slot == button.slot then menu:Hide(); return end
     if not preview and not equippedWeapon(button.slot) then menu:Hide(); return end
     menu.slot = button.slot
+    expanded = nil
+    for _, row in ipairs(rankRows) do row.family = nil; row:Hide() end
     menu:ClearAllPoints()
     menu:SetPoint("BOTTOM", button, "TOP", 0, 4)
     scanStock()
@@ -248,6 +313,24 @@ function addon.RefreshEnchant(button)
     end
     button.badge:SetShown(not not id)
     if id then button.badge:SetTexture(C_Item.GetItemIconByID(id)) end
+    local lower = false
+    for _, family in ipairs(addon.families) do
+        for i, rank in ipairs(family) do
+            if rank[1] == id then
+                for nextRank = i + 1, #family do
+                    local _, _, _, _, required = C_Item.GetItemInfo(family[nextRank][1])
+                    if preview then
+                        for _, available in ipairs(ranks[family.key] or {}) do
+                            if available.rank == nextRank then lower = true end
+                        end
+                    elseif required and required <= UnitLevel("player") then
+                        lower = true
+                    end
+                end
+            end
+        end
+    end
+    button.chevron:SetShown(not not lower)
     button.time:SetText(seconds and string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) or "")
 end
 
@@ -263,6 +346,10 @@ local function createHand(slot, index)
     b.badge = b:CreateTexture(nil, "OVERLAY")
     b.badge:SetSize(19, 19)
     b.badge:SetPoint("TOPRIGHT")
+    b.chevron = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.chevron:SetPoint("BOTTOMRIGHT", b.badge, "BOTTOMRIGHT", 1, -3)
+    b.chevron:SetText("|cffff3030▼|r")
+    b.chevron:Hide()
     b.time = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.time:SetPoint("BOTTOM", 0, 1)
     local label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -357,13 +444,15 @@ SlashCmdList.BASICPOISONBAR = function(message)
     else
         preview = {
             prefs = { [16] = {hidden = {}}, [17] = {hidden = {}} },
-            stock = {
-                Instant = {id = 6947, count = 12, name = "Instant Poison"},
-                Deadly = {id = 2892, count = 8, name = "Deadly Poison"},
-                Crippling = {id = 3775, count = 5, name = "Crippling Poison"},
+            stock = {},
+            ranks = {
+                Instant = {{id = 6949, count = 6, name = "Instant Poison II", rank = 2}, {id = 6947, count = 6, name = "Instant Poison", rank = 1}},
+                Deadly = {{id = 2892, count = 8, name = "Deadly Poison", rank = 1}},
+                Crippling = {{id = 3775, count = 5, name = "Crippling Poison", rank = 1}},
             },
             applied = {},
         }
+        for key, list in pairs(preview.ranks) do preview.stock[key] = list[1] end
         if ready and rogue then for _, b in pairs(hands) do disarm(b) end end
     end
     onEvent()

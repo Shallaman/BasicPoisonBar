@@ -20,10 +20,11 @@ end
 
 -- GetItemCount's default scope is carried inventory. No bank or account storage.
 function addon.ScanStock()
-    local stock, totals = {}, {}
+    local stock, totals, ranks = {}, {}, {}
     local level = UnitLevel("player")
     for _, family in ipairs(addon.families) do
         local total, complete = 0, true
+        ranks[family.key] = {}
         for i = #family, 1, -1 do
             local id = family[i][1]
             local count = C_Item.GetItemCount(id)
@@ -33,6 +34,7 @@ function addon.ScanStock()
                     complete = false
                 elseif level >= required then
                     total = total + count
+                    ranks[family.key][#ranks[family.key] + 1] = { id = id, count = count, name = name, rank = i }
                     if not stock[family.key] then
                         stock[family.key] = { id = id, count = count, name = name }
                     end
@@ -41,5 +43,5 @@ function addon.ScanStock()
         end
         if complete then totals[family.key] = total end
     end
-    return stock, totals
+    return stock, totals, ranks
 end
