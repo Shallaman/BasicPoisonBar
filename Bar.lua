@@ -301,7 +301,10 @@ end
 
 function addon.FormatDuration(seconds, mode)
     if not seconds or mode == "off" then return "" end
-    if mode == "blizzard" then return SecondsToTimeAbbrev(seconds) end
+    if mode == "blizzard" then
+        local format, value = SecondsToTimeAbbrev(seconds)
+        return string.format(format, value)
+    end
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
