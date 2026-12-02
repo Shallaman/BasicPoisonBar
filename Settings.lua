@@ -59,19 +59,41 @@ function addon.CreateSettings()
         addon.RefreshWarning()
     end)
 
+    textAt("Poison duration", "GameFontNormal", 16, -158)
+    local timer = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+    timer:SetPoint("TOPLEFT", 138, -150)
+    timer:SetWidth(180)
+    local function timerMenu(_, menu)
+        local function choice(key, label)
+            menu:CreateRadio(label, function()
+                local db = addon.GetPrefs()
+                return db and (db.timerStyle or "clock") == key
+            end, function()
+                local db = addon.GetPrefs()
+                if db then
+                    db.timerStyle = key
+                    addon.RefreshTimers()
+                    addon.RefreshSettings()
+                end
+            end)
+        end
+        choice("clock", "Minutes and seconds")
+        choice("blizzard", "Blizzard abbreviated")
+        choice("off", "Hidden")
+    end
     local fallback = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    fallback:SetPoint("TOPLEFT", 12, -145)
-    textAt("Use lower rank if selected rank is unavailable", "GameFontHighlight", 48, -155)
+    fallback:SetPoint("TOPLEFT", 12, -180)
+    textAt("Use lower rank if selected rank is unavailable", "GameFontHighlight", 48, -190)
     fallback:SetScript("OnClick", function(self)
         local db = addon.GetPrefs()
         if db then db.allowLower = self:GetChecked() and true or nil end
     end)
-    textAt("Poisons shown in each weapon menu", "GameFontNormal", 16, -190)
-    textAt("Right-click a poison in the menu to choose a carried rank.", "GameFontHighlightSmall", 16, -214)
-    textAt("Main hand", "GameFontNormal", 172, -242)
-    textAt("Off hand", "GameFontNormal", 270, -242)
+    textAt("Poisons shown in each weapon menu", "GameFontNormal", 16, -225)
+    textAt("Right-click a poison in the menu to choose a carried rank.", "GameFontHighlightSmall", 16, -249)
+    textAt("Main hand", "GameFontNormal", 172, -277)
+    textAt("Off hand", "GameFontNormal", 270, -277)
     for i, family in ipairs(addon.families) do
-        local y = -262 - (i - 1) * 26
+        local y = -297 - (i - 1) * 26
         local icon = panel:CreateTexture(nil, "ARTWORK")
         icon:SetSize(20, 20)
         icon:SetPoint("TOPLEFT", 16, y - 3)
@@ -99,6 +121,8 @@ function addon.CreateSettings()
         fallback:SetChecked(db and db.allowLower or false)
         style:SetEnabled(db ~= nil)
         style:SetupMenu(styleMenu)
+        timer:SetEnabled(db ~= nil)
+        timer:SetupMenu(timerMenu)
         threshold:SetNumber(db and db.warningThreshold or addon.defaultThreshold)
         threshold:SetEnabled(db ~= nil and db.warningStyle ~= "off")
         for _, filter in ipairs(filters) do

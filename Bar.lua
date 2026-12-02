@@ -318,20 +318,31 @@ function addon.RefreshEnchant(button)
         for i, rank in ipairs(family) do
             if rank[1] == id then
                 for nextRank = i + 1, #family do
-                    local _, _, _, _, required = C_Item.GetItemInfo(family[nextRank][1])
                     if preview then
                         for _, available in ipairs(ranks[family.key] or {}) do
                             if available.rank == nextRank then lower = true end
                         end
-                    elseif required and required <= UnitLevel("player") then
-                        lower = true
+                    else
+                        local _, _, _, _, required = C_Item.GetItemInfo(family[nextRank][1])
+                        if required and required <= UnitLevel("player") then lower = true end
                     end
                 end
             end
         end
     end
     button.chevron:SetShown(not not lower)
-    button.time:SetText(seconds and string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) or "")
+    local mode = prefs().timerStyle or "clock"
+    local display = ""
+    if seconds and mode == "clock" then
+        display = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+    elseif seconds and mode == "blizzard" then
+        display = SecondsToTimeAbbrev(seconds)
+    end
+    button.time:SetText(display)
+end
+
+function addon.RefreshTimers()
+    for _, button in pairs(hands) do addon.RefreshEnchant(button) end
 end
 
 local function createHand(slot, index)
