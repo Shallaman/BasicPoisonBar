@@ -4,7 +4,7 @@ Basic Poison Bar adds a movable main-hand and off-hand poison bar for rogues in 
 
 Right-click a weapon to choose a poison from your bags. Left-click the weapon to apply the selected poison. Shift-left-click a poison in the menu to apply it once while keeping the saved preference. Right-click a poison in the menu to choose a specific rank.
 
-Open **Settings → AddOns → Basic Poison Bar** to choose which poisons appear for each hand, change the icon layout and timers, configure missing-poison and low-stock indicators, and allow lower-rank fallback. Move the bar in Edit Mode or with the unlock control.
+Open **Settings → AddOns → Basic Poison Bar** to choose which poisons appear for each hand, change the icon layout and timers, configure missing-poison and low-stock indicators, and allow lower-rank fallback. Move the bar in Edit Mode, with the unlock control, or by holding **Alt** and left-dragging a weapon icon outside combat.
 
 Optionally hide each coated weapon while its poison has more than the chosen number of minutes remaining. Hover over the slot to reveal it.
 

@@ -92,14 +92,21 @@ local function stopMoving()
     if not bar.dragging then return end
     bar:StopMovingOrSizing()
     bar.dragging = false
+    bar.altDragging = false
     local x, y = bar:GetCenter()
     local cx, cy = UIParent:GetCenter()
     local db = prefs()
     db.x, db.y = x - cx, y - cy
 end
+local function beginAltDrag()
+    if IsAltKeyDown() and not IsShiftKeyDown() and not IsControlKeyDown() and not InCombatLockdown() then
+        bar:StartMoving()
+        bar.dragging, bar.altDragging = true, true
+    end
+end
 local function movement()
     local canMove = (editing or unlocked) and not InCombatLockdown()
-    if not canMove then stopMoving() end
+    if not canMove and (not bar.altDragging or InCombatLockdown()) then stopMoving() end
     handle:SetShown(not not canMove)
     if preview then handle:SetText("Drag Poison Preview") else handle:SetText("Drag Poison Bar") end
     previewLabel:SetShown(preview ~= nil and not canMove)
@@ -107,7 +114,7 @@ local function movement()
     pill:SetPoint("TOP", bar, "BOTTOM", 0, canMove and -40 or preview and -32 or -16)
 end
 handle:SetScript("OnDragStart", function()
-    if not InCombatLockdown() then bar:StartMoving(); bar.dragging = true end
+    if not InCombatLockdown() then bar:StartMoving(); bar.dragging, bar.altDragging = true, false end
 end)
 handle:SetScript("OnDragStop", stopMoving)
 function addon.SetUnlocked(value)
@@ -377,6 +384,7 @@ end
 local function prepare(button, mouse)
     if preview or not rogue or InCombatLockdown() then return end
     if mouse ~= "LeftButton" then return end
+    if IsAltKeyDown() then return end
     menu:Hide()
     if SpellIsTargeting() or CursorHasItem() or CursorHasSpell() then disarm(button); return end
     local prefs = BasicPoisonBarDB[button.slot]
@@ -394,6 +402,7 @@ local function prepare(button, mouse)
 end
 
 local function afterClick(button, mouse)
+    if mouse == "LeftButton" and IsAltKeyDown() then return end
     if InCombatLockdown() then
         return
     end
@@ -527,7 +536,11 @@ local function createHand(slot, index)
     b:SetSize(44, 44)
     b:SetPoint("LEFT", (index - 1) * 50, 0)
     b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("alt-type1", "")
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", beginAltDrag)
+    b:SetScript("OnDragStop", stopMoving)
     b.visual = CreateFrame("Frame", nil, b)
     b.visual:SetAllPoints()
     b.visual:EnableMouse(false)
