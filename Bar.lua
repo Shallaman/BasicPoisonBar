@@ -299,6 +299,12 @@ local function afterClick(button, mouse)
     renderMenu()
 end
 
+function addon.FormatDuration(seconds, mode)
+    if not seconds or mode == "off" then return "" end
+    if mode == "blizzard" then return SecondsToTimeAbbrev(seconds) end
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
 function addon.RefreshEnchant(button)
     local id, seconds
     if preview then
@@ -331,14 +337,7 @@ function addon.RefreshEnchant(button)
         end
     end
     button.chevron:SetShown(not not lower)
-    local mode = prefs().timerStyle or "clock"
-    local display = ""
-    if seconds and mode == "clock" then
-        display = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-    elseif seconds and mode == "blizzard" then
-        display = SecondsToTimeAbbrev(seconds)
-    end
-    button.time:SetText(display)
+    button.time:SetText(addon.FormatDuration(seconds, prefs().timerStyle))
 end
 
 function addon.RefreshTimers()
