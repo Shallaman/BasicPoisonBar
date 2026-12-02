@@ -1,13 +1,23 @@
 local _, addon = ...
-if select(2, UnitClass("player")) ~= "ROGUE" then return end
+local rogue = select(2, UnitClass("player")) == "ROGUE"
+local preview
+local function prefs()
+    return preview and preview.prefs or (rogue and BasicPoisonBarDB or nil)
+end
+addon.GetPrefs = prefs
 
 local slots = {16, 17}
 local hands, stock = {}, {}
 local bar = CreateFrame("Frame", nil, UIParent)
+bar:Hide()
 bar:SetSize(94, 44)
 bar:SetMovable(true)
 bar:SetClampedToScreen(true)
 bar:SetDontSavePosition(true)
+local previewLabel = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+previewLabel:SetPoint("TOP", bar, "BOTTOM", 0, -16)
+previewLabel:SetText("Poison preview")
+previewLabel:Hide()
 local handle = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
 handle:SetSize(130, 22)
 handle:SetPoint("TOP", bar, "BOTTOM", 0, -16)
@@ -22,12 +32,15 @@ local function stopMoving()
     bar.dragging = false
     local x, y = bar:GetCenter()
     local cx, cy = UIParent:GetCenter()
-    BasicPoisonBarDB.x, BasicPoisonBarDB.y = x - cx, y - cy
+    local db = prefs()
+    db.x, db.y = x - cx, y - cy
 end
 local function movement()
     local canMove = (editing or unlocked) and not InCombatLockdown()
     if not canMove then stopMoving() end
     handle:SetShown(not not canMove)
+    if preview then handle:SetText("Drag Poison Preview") else handle:SetText("Drag Poison Bar") end
+    previewLabel:SetShown(preview ~= nil and not canMove)
 end
 handle:SetScript("OnDragStart", function()
     if not InCombatLockdown() then bar:StartMoving(); bar.dragging = true end
@@ -52,7 +65,7 @@ local rows = {}
 
 local function renderMenu()
     if not menu:IsShown() then return end
-    local prefs = BasicPoisonBarDB[menu.slot]
+    local prefs = prefs()[menu.slot]
     local n = 0
     for i, family in ipairs(addon.families) do
         local row, item = rows[i], stock[family.key]
@@ -86,13 +99,13 @@ for i, family in ipairs(addon.families) do
     row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     row.count:SetPoint("RIGHT", -4, 0)
     row:SetScript("OnClick", function()
-        BasicPoisonBarDB[menu.slot].selected = family.key
+        prefs()[menu.slot].selected = family.key
         menu:Hide()
     end)
 end
 
 function addon.FiltersChanged(slot, family)
-    local prefs = BasicPoisonBarDB[slot]
+    local prefs = prefs()[slot]
     if prefs.hidden[family] and prefs.selected == family then prefs.selected = nil end
     renderMenu()
 end
@@ -112,7 +125,7 @@ local function disarm(button)
 end
 
 local function prepare(button, mouse)
-    if InCombatLockdown() then return end
+    if preview or not rogue or InCombatLockdown() then return end
     disarm(button)
     if mouse ~= "LeftButton" then return end
     menu:Hide()
@@ -139,30 +152,51 @@ local function afterClick(button, mouse)
         if mouse == "LeftButton" then UIErrorsFrame:AddMessage("Apply poisons out of combat.", 1, .8, .2) end
         return
     end
-    disarm(button)
+    if preview and mouse == "LeftButton" then
+        menu:Hide()
+        local family = preview.prefs[button.slot].selected
+        local item = stock[family]
+        if item then
+            preview.applied[button.slot] = { id = item.id, expires = GetTime() + 1800 }
+            item.count = item.count - 1
+            if item.count == 0 then stock[family] = nil end
+            addon.RefreshEnchant(button)
+        else
+            UIErrorsFrame:AddMessage("Right-click to choose an available sample poison.", 1, .8, .2)
+        end
+        return
+    end
+    if not preview then disarm(button) end
     if mouse ~= "RightButton" then return end
     if menu:IsShown() and menu.slot == button.slot then menu:Hide(); return end
-    if not equippedWeapon(button.slot) then menu:Hide(); return end
+    if not preview and not equippedWeapon(button.slot) then menu:Hide(); return end
     menu.slot = button.slot
     menu:ClearAllPoints()
     menu:SetPoint("BOTTOM", button, "TOP", 0, 4)
-    stock = addon.ScanStock()
+    stock = preview and preview.stock or addon.ScanStock()
     menu:Show()
     renderMenu()
 end
 
-local function refreshEnchant(button)
-    local info = C_PaperDollInfo.GetTemporaryEnchantmentInfo(button.slot)
-    local id = not issecretvalue(info) and info and not issecretvalue(info.enchantID) and addon.enchants[info.enchantID]
+function addon.RefreshEnchant(button)
+    local id, seconds
+    if preview then
+        local coating = preview.applied[button.slot]
+        if coating and coating.expires > GetTime() then
+            id, seconds = coating.id, math.ceil(coating.expires - GetTime())
+        end
+    else
+        local info = C_PaperDollInfo.GetTemporaryEnchantmentInfo(button.slot)
+        id = not issecretvalue(info) and info and not issecretvalue(info.enchantID) and addon.enchants[info.enchantID]
+        if id and not issecretvalue(info.remainingTimeMs) then seconds = math.ceil(info.remainingTimeMs / 1000) end
+    end
     button.badge:SetShown(not not id)
     if id then button.badge:SetTexture(C_Item.GetItemIconByID(id)) end
-    local ms = id and not issecretvalue(info.remainingTimeMs) and info.remainingTimeMs
-    local seconds = ms and math.ceil(ms / 1000)
     button.time:SetText(seconds and string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) or "")
 end
 
 local function createHand(slot, index)
-    local b = CreateFrame("Button", nil, bar, "SecureActionButtonTemplate")
+    local b = CreateFrame("Button", nil, bar, rogue and "SecureActionButtonTemplate" or nil)
     b.slot = slot
     b:SetSize(44, 44)
     b:SetPoint("LEFT", (index - 1) * 50, 0)
@@ -184,7 +218,8 @@ local function createHand(slot, index)
     b:SetScript("OnEnter", function()
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
         if not GameTooltip:SetInventoryItem("player", slot) then GameTooltip:SetText(slot == 16 and "Main hand" or "Off hand") end
-        local key = BasicPoisonBarDB[slot].selected
+        local key = prefs()[slot].selected
+        if preview then GameTooltip:AddLine("Preview: sample poisons", 1, .8, .2) end
         GameTooltip:AddLine("Preferred poison: " .. (key or "None"))
         GameTooltip:AddLine("Right-click to choose. Left-click to apply.", 1, 1, 1)
         GameTooltip:Show()
@@ -194,28 +229,37 @@ local function createHand(slot, index)
 end
 
 local function refresh()
-    stock = addon.ScanStock()
+    if not rogue and not preview then return end
+    stock = preview and preview.stock or addon.ScanStock()
     for _, slot in ipairs(slots) do
         local fallback = slot == 16 and "MainHand" or "SecondaryHand"
         hands[slot].icon:SetTexture(GetInventoryItemTexture("player", slot) or "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. fallback)
-        refreshEnchant(hands[slot])
+        addon.RefreshEnchant(hands[slot])
     end
-    if menu:IsShown() and not equippedWeapon(menu.slot) then menu:Hide() end
+    if not preview and menu:IsShown() and not equippedWeapon(menu.slot) then menu:Hide() end
     renderMenu()
 end
 
 local events = CreateFrame("Frame")
-events:RegisterEvent("PLAYER_LOGIN")
+if rogue then events:RegisterEvent("PLAYER_LOGIN") end
 local ready, queued
-events:SetScript("OnEvent", function(_, event)
+local ticker
+local function placeBar()
+    local db = prefs()
+    bar:ClearAllPoints()
+    bar:SetPoint("CENTER", UIParent, "CENTER", db.x or 0, db.y or -135)
+end
+local function onEvent(_, event)
+    if not rogue and not preview then return end
     if not ready then
         if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
-        BasicPoisonBarDB = BasicPoisonBarDB or {}
+        if rogue then BasicPoisonBarDB = BasicPoisonBarDB or {} end
         for i, slot in ipairs(slots) do
-            BasicPoisonBarDB[slot] = BasicPoisonBarDB[slot] or { hidden = {} }
+            if rogue then BasicPoisonBarDB[slot] = BasicPoisonBarDB[slot] or { hidden = {} } end
             createHand(slot, i)
         end
-        bar:SetPoint("CENTER", UIParent, "CENTER", BasicPoisonBarDB.x or 0, BasicPoisonBarDB.y or -135)
+        placeBar()
+        bar:Show()
         addon.CreateSettings()
         EventRegistry:RegisterCallback("EditMode.Enter", function() editing = true; movement() end, bar)
         EventRegistry:RegisterCallback("EditMode.Exit", function() editing = false; movement() end, bar)
@@ -223,11 +267,12 @@ events:SetScript("OnEvent", function(_, event)
             "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}) do
             events:RegisterEvent(name)
         end
-        -- Re-read the actual enchants, including ones applied outside this bar.
-        C_Timer.NewTicker(1, function()
-            for _, slot in ipairs(slots) do refreshEnchant(hands[slot]) end
-        end)
         ready = true
+    end
+    if not ticker then
+        ticker = C_Timer.NewTicker(1, function()
+            for _, slot in ipairs(slots) do addon.RefreshEnchant(hands[slot]) end
+        end)
     end
     if event == "PLAYER_REGEN_DISABLED" then menu:Hide() end
     movement()
@@ -235,4 +280,39 @@ events:SetScript("OnEvent", function(_, event)
         queued = true
         C_Timer.After(0, function() queued = false; refresh() end)
     end
-end)
+end
+events:SetScript("OnEvent", onEvent)
+
+SLASH_BASICPOISONBAR1 = "/bpb"
+SlashCmdList.BASICPOISONBAR = function(message)
+    if message:lower():match("^%s*(.-)%s*$") ~= "preview" then print("Basic Poison Bar: /bpb preview"); return end
+    if InCombatLockdown() then print("Toggle poison preview out of combat."); return end
+    stopMoving()
+    menu:Hide()
+    if preview then
+        preview = nil
+        if not rogue then
+            ticker:Cancel()
+            ticker = nil
+            bar:Hide()
+            addon.RefreshSettings()
+            return
+        end
+    else
+        preview = {
+            prefs = { [16] = {hidden = {}}, [17] = {hidden = {}} },
+            stock = {
+                Instant = {id = 6947, count = 12, name = "Instant Poison"},
+                Deadly = {id = 2892, count = 8, name = "Deadly Poison"},
+                Crippling = {id = 3775, count = 5, name = "Crippling Poison"},
+            },
+            applied = {},
+        }
+        if ready and rogue then for _, b in pairs(hands) do disarm(b) end end
+    end
+    onEvent()
+    placeBar()
+    bar:Show()
+    refresh()
+    addon.RefreshSettings()
+end

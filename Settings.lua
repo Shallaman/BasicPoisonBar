@@ -2,6 +2,7 @@ local _, addon = ...
 
 function addon.CreateSettings()
     local panel = CreateFrame("Frame")
+    local filters = {}
     local function textAt(text, font, x, y)
         local label = panel:CreateFontString(nil, "ARTWORK", font)
         label:SetPoint("TOPLEFT", x, y)
@@ -26,13 +27,25 @@ function addon.CreateSettings()
             local check = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
             check:SetSize(26, 26)
             check:SetPoint("TOPLEFT", 187 + (column - 1) * 94, y)
-            local prefs = BasicPoisonBarDB[slot]
-            check:SetChecked(not prefs.hidden[family.key])
+            filters[#filters + 1] = {check = check, slot = slot, key = family.key}
             check:SetScript("OnClick", function(self)
+                local db = addon.GetPrefs()
+                if not db then return end
+                local prefs = db[slot]
                 prefs.hidden[family.key] = not self:GetChecked() or nil
                 addon.FiltersChanged(slot, family.key)
             end)
         end
     end
+    function addon.RefreshSettings()
+        local db = addon.GetPrefs()
+        unlock:SetEnabled(db ~= nil)
+        for _, filter in ipairs(filters) do
+            filter.check:SetEnabled(db ~= nil)
+            filter.check:SetChecked(db ~= nil and not db[filter.slot].hidden[filter.key])
+        end
+    end
+    panel:SetScript("OnShow", addon.RefreshSettings)
+    addon.RefreshSettings()
     Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Basic Poison Bar"))
 end
