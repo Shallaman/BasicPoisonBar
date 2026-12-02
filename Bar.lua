@@ -8,6 +8,7 @@ addon.GetPrefs = prefs
 
 local slots = {16, 17}
 local hands, stock, totals, ranks = {}, {}, {}, {}
+local combatMenus = {}
 local expanded
 local bar = CreateFrame("Frame", nil, UIParent)
 bar:Hide()
@@ -290,6 +291,33 @@ updateActions = function()
                 button:SetAttribute("target-slot1", slot)
                 button:SetAttribute("type1", "item")
             end
+            local combatMenu = combatMenus[slot]
+            local count = 0
+            local handEnabled = equippedWeapon(slot)
+            for _, row in ipairs(combatMenu.rows) do
+                local family = row.family
+                local available
+                if handEnabled and not hand.hidden[family] then
+                    for _, rank in ipairs(ranks[family] or {}) do
+                        if rank.id == row.itemID then available = rank; break end
+                    end
+                end
+                row:ClearAllPoints()
+                row:SetAttribute("shift-type1", available and "item" or nil)
+                row:SetAttribute("shift-item1", available and ("item:" .. row.itemID) or nil)
+                row:SetAttribute("shift-target-slot1", available and slot or nil)
+                if available then
+                    row:SetPoint("TOPLEFT", 5, -5 - count * 26)
+                    row.name:SetText(available.name)
+                    row.count:SetText(available.count)
+                    row:Show()
+                    count = count + 1
+                else
+                    row:Hide()
+                end
+            end
+            combatMenu.empty:SetShown(count == 0)
+            combatMenu:SetHeight(10 + math.max(count, 1) * 26)
         end
     end
 end
@@ -522,6 +550,60 @@ local function createHand(slot, index)
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
     hands[slot] = b
+    if rogue then
+        local combatMenu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate,SecureHandlerStateTemplate")
+        combatMenus[slot] = combatMenu
+        combatMenu:SetSize(223, 36)
+        combatMenu:SetPoint("BOTTOM", b, "TOP", 0, 4)
+        combatMenu:SetFrameStrata("DIALOG")
+        combatMenu:SetClampedToScreen(true)
+        combatMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+        combatMenu:SetBackdropColor(.06, .06, .07, .97)
+        combatMenu:EnableMouse(true)
+        combatMenu:Hide()
+        combatMenu.empty = combatMenu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        combatMenu.empty:SetPoint("CENTER")
+        combatMenu.empty:SetText("No prepared poisons")
+        combatMenu.rows = {}
+        combatMenu:SetAttribute("_onstate-combat", 'if newstate == "0" then self:Hide() end')
+        RegisterStateDriver(combatMenu, "combat", "[combat] 1; 0")
+        SecureHandlerWrapScript(b, "PreClick", combatMenu, [[
+            if button == "RightButton" and control:GetAttribute("state-combat") == "1" then
+                if control:IsShown() then control:Hide() else control:Show() end
+            end
+        ]])
+        for _, family in ipairs(addon.families) do
+            for rank = #family, 1, -1 do
+                local id = family[rank][1]
+                local row = CreateFrame("Button", nil, combatMenu, "SecureActionButtonTemplate")
+                row.family, row.itemID = family.key, id
+                row:SetSize(213, 25)
+                row:RegisterForClicks("LeftButtonUp")
+                row:SetAttribute("useOnKeyDown", false)
+                row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+                local icon = row:CreateTexture(nil, "ARTWORK")
+                icon:SetSize(23, 23)
+                icon:SetPoint("LEFT", 2, 0)
+                icon:SetTexture(C_Item.GetItemIconByID(id))
+                row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.name:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+                row.count = row:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+                row.count:SetPoint("RIGHT", -4, 0)
+                row:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetItemByID(id)
+                    GameTooltip:AddLine("Shift-click to apply once. Counts are from before combat.", 1, 1, 1)
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", GameTooltip_Hide)
+                SecureHandlerWrapScript(row, "PostClick", combatMenu, [[
+                    if button == "LeftButton" then control:Hide() end
+                ]])
+                row:Hide()
+                combatMenu.rows[#combatMenu.rows + 1] = row
+            end
+        end
+    end
 end
 
 local function refresh()
@@ -605,7 +687,18 @@ SlashCmdList.BASICPOISONBAR = function(message)
             applied = {},
         }
         for key, list in pairs(preview.ranks) do preview.stock[key] = list[1] end
-        if ready and rogue then for _, b in pairs(hands) do disarm(b) end end
+        if ready and rogue then
+            for _, b in pairs(hands) do disarm(b) end
+            for _, combatMenu in pairs(combatMenus) do
+                for _, row in ipairs(combatMenu.rows) do
+                    row:SetAttribute("shift-type1", nil)
+                    row:SetAttribute("shift-item1", nil)
+                    row:SetAttribute("shift-target-slot1", nil)
+                    row:Hide()
+                end
+                combatMenu.empty:Show()
+            end
+        end
     end
     onEvent()
     placeBar()
