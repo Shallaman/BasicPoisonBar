@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Basic Poison Bar
+## Notes: Select, apply, and track weapon poisons for each hand.
+## Version: 0.1.0
+## SavedVariablesPerCharacter: BasicPoisonBarDB
+
+Poisons.lua
+Bar.lua
+Settings.lua
