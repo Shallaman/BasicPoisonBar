@@ -114,7 +114,10 @@ function addon.CreateSettings()
     fallbackLabel:SetText("Use lower rank when unavailable")
     fallback:SetScript("OnClick", function(self)
         local db = addon.GetPrefs()
-        if db then db.allowLower = self:GetChecked() and true or nil end
+        if db then
+            db.allowLower = self:GetChecked() and true or nil
+            addon.UpdateActions()
+        end
     end)
 
     label("Poison preferences", "GameFontNormalLarge", 16, -260)

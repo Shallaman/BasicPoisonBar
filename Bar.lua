@@ -124,7 +124,7 @@ empty:SetPoint("CENTER")
 empty:SetText("No eligible poisons in bags")
 local rows = {}
 local rankRows = {}
-local prepareTemporary, finishTemporary
+local prepareTemporary, finishTemporary, updateActions
 
 local function renderMenu()
     if not menu:IsShown() then return end
@@ -200,6 +200,7 @@ for i, family in ipairs(addon.families) do
         prefs()[menu.slot].selected = family.key
         prefs()[menu.slot].rankID = nil
         addon.RefreshWarning()
+        if not preview then updateActions() end
         menu:Hide()
     end)
 end
@@ -231,6 +232,7 @@ for i = 1, 6 do
         hand.selected, hand.rankID = self.family, self.itemID
         expanded = nil
         addon.RefreshWarning()
+        if not preview then updateActions() end
         menu:Hide()
     end)
     row:Hide()
@@ -253,6 +255,7 @@ end
 function addon.FiltersChanged(slot, family)
     local prefs = prefs()[slot]
     if prefs.hidden[family] and prefs.selected == family then prefs.selected = nil end
+    if not preview then updateActions() end
     addon.RefreshWarning()
     renderMenu()
 end
@@ -273,6 +276,24 @@ local function disarm(button)
     button:SetAttribute("*item1", nil)
     button:SetAttribute("*target-slot1", nil)
 end
+
+updateActions = function()
+    if preview or not rogue or InCombatLockdown() then return end
+    for _, slot in ipairs(slots) do
+        local button = hands[slot]
+        if button then
+            disarm(button)
+            local hand = BasicPoisonBarDB[slot]
+            local item = hand.selected and not hand.hidden[hand.selected] and selectedStock(hand)
+            if item and equippedWeapon(slot) then
+                button:SetAttribute("item1", "item:" .. item.id)
+                button:SetAttribute("target-slot1", slot)
+                button:SetAttribute("type1", "item")
+            end
+        end
+    end
+end
+addon.UpdateActions = updateActions
 
 prepareTemporary = function(button, mouse, family, exactID)
     button.temporaryItem = nil
@@ -320,30 +341,25 @@ end
 
 local function prepare(button, mouse)
     if preview or not rogue or InCombatLockdown() then return end
-    disarm(button)
     if mouse ~= "LeftButton" then return end
     menu:Hide()
-    if not equippedWeapon(button.slot) then return end
-    if SpellIsTargeting() or CursorHasItem() or CursorHasSpell() then return end
+    if SpellIsTargeting() or CursorHasItem() or CursorHasSpell() then disarm(button); return end
     local prefs = BasicPoisonBarDB[button.slot]
     if not prefs.selected or prefs.hidden[prefs.selected] then
         UIErrorsFrame:AddMessage("Right-click this weapon to choose a poison.", 1, .8, .2)
         return
     end
     scanStock()
+    updateActions()
     local item = selectedStock(prefs)
     if not item then
         UIErrorsFrame:AddMessage("No usable rank of the selected poison in your bags.", 1, .8, .2)
         return
     end
-    button:SetAttribute("item1", "item:" .. item.id)
-    button:SetAttribute("target-slot1", button.slot)
-    button:SetAttribute("type1", "item")
 end
 
 local function afterClick(button, mouse)
     if InCombatLockdown() then
-        if mouse == "LeftButton" then UIErrorsFrame:AddMessage("Apply poisons out of combat.", 1, .8, .2) end
         return
     end
     if preview and mouse == "LeftButton" then
@@ -364,7 +380,6 @@ local function afterClick(button, mouse)
         end
         return
     end
-    if not preview then disarm(button) end
     if mouse ~= "RightButton" then return end
     if menu:IsShown() and menu.slot == button.slot then menu:Hide(); return end
     if not preview and not equippedWeapon(button.slot) then menu:Hide(); return end
@@ -374,6 +389,7 @@ local function afterClick(button, mouse)
     menu:ClearAllPoints()
     menu:SetPoint("BOTTOM", button, "TOP", 0, 4)
     scanStock()
+    updateActions()
     menu:Show()
     renderMenu()
 end
@@ -511,6 +527,7 @@ end
 local function refresh()
     if not rogue and not preview then return end
     scanStock()
+    updateActions()
     for _, slot in ipairs(slots) do
         addon.RefreshEnchant(hands[slot])
     end

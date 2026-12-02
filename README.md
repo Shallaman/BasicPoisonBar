@@ -8,4 +8,4 @@ Open **Settings → AddOns → Basic Poison Bar** to choose which poisons appear
 
 Use `/bpb preview` to try the interface with sample poisons on any class. Run the command again to exit preview.
 
-Poison application requires an equipped weapon, a usable poison in your bags, and a player click outside combat.
+Poison application requires an equipped weapon, a usable poison in your bags, and a player click. Set the preferred poison before combat; the bar prepares that action for use during combat.
