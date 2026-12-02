@@ -1,0 +1,5 @@
+package-as: BasicPoisonBar
+
+ignore:
+  - README.md
+  - CHANGELOG.md
