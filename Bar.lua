@@ -352,8 +352,13 @@ function addon.RefreshEnchant(button)
         id = not issecretvalue(info) and info and not issecretvalue(info.enchantID) and addon.enchants[info.enchantID]
         if id and not issecretvalue(info.remainingTimeMs) then seconds = math.ceil(info.remainingTimeMs / 1000) end
     end
-    button.badge:SetShown(not not id)
-    if id then button.badge:SetTexture(C_Item.GetItemIconByID(id)) end
+    local weapon = GetInventoryItemTexture("player", button.slot)
+        or "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. (button.slot == 16 and "MainHand" or "SecondaryHand")
+    local poison = id and C_Item.GetItemIconByID(id)
+    local layout = prefs().iconLayout or "weapon"
+    button.icon:SetTexture(poison and layout ~= "weapon" and poison or weapon)
+    button.badge:SetTexture(layout == "poisonWeapon" and weapon or poison)
+    button.badge:SetShown(poison ~= nil and layout ~= "poison")
     local lower = false
     for _, family in ipairs(addon.families) do
         for i, rank in ipairs(family) do
@@ -428,8 +433,6 @@ local function refresh()
     if not rogue and not preview then return end
     scanStock()
     for _, slot in ipairs(slots) do
-        local fallback = slot == 16 and "MainHand" or "SecondaryHand"
-        hands[slot].icon:SetTexture(GetInventoryItemTexture("player", slot) or "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. fallback)
         addon.RefreshEnchant(hands[slot])
     end
     if not preview and menu:IsShown() and not equippedWeapon(menu.slot) then menu:Hide() end
