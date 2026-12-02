@@ -7,7 +7,7 @@ end
 addon.GetPrefs = prefs
 
 local slots = {16, 17}
-local hands, stock = {}, {}
+local hands, stock, totals = {}, {}, {}
 local bar = CreateFrame("Frame", nil, UIParent)
 bar:Hide()
 bar:SetSize(94, 44)
@@ -25,6 +25,57 @@ handle:SetText("Drag Poison Bar")
 handle:RegisterForDrag("LeftButton")
 handle:Hide()
 
+local pill = CreateFrame("Frame", nil, bar)
+pill:SetHeight(18)
+pill:SetPoint("TOP", bar, "BOTTOM", 0, -16)
+local fill = pill:CreateTexture(nil, "BACKGROUND")
+fill:SetPoint("TOPLEFT", 9, 0)
+fill:SetPoint("BOTTOMRIGHT", -9, 0)
+local ends = {}
+for _, edge in ipairs({"LEFT", "RIGHT"}) do
+    local cap = pill:CreateTexture(nil, "BACKGROUND")
+    cap:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    cap:SetSize(18, 18)
+    cap:SetPoint(edge)
+    ends[#ends + 1] = cap
+end
+local warning = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+warning:SetPoint("CENTER")
+pill:Hide()
+
+addon.defaultThreshold = 5
+function addon.RefreshWarning()
+    local db = prefs()
+    if not db or db.warningStyle == "off" then pill:Hide(); return end
+    local labels, seen = {}, {}
+    for _, slot in ipairs(slots) do
+        local key = db[slot].selected
+        if key and not seen[key] then
+            seen[key] = true
+            local count
+            if preview then count = stock[key] and stock[key].count or 0 else count = totals[key] end
+            if count and count < (db.warningThreshold or addon.defaultThreshold) then
+                labels[#labels + 1] = key .. " " .. count
+            end
+        end
+    end
+    if #labels == 0 then pill:Hide(); return end
+    local bright = db.warningStyle == "prominent"
+    local r, g, b = .14, .13, .11
+    if bright then r, g, b = .57, .22, .04 end
+    fill:SetColorTexture(r, g, b)
+    for _, cap in ipairs(ends) do cap:SetVertexColor(r, g, b) end
+    warning:SetText("Low: " .. table.concat(labels, "  /  "))
+    pill:SetWidth(math.ceil(warning:GetStringWidth()) + 22)
+    pill:SetAlpha(bright and 1 or .82)
+    pill:Show()
+end
+
+local function scanStock()
+    if preview then stock = preview.stock else stock, totals = addon.ScanStock() end
+    addon.RefreshWarning()
+end
+
 local editing, unlocked
 local function stopMoving()
     if not bar.dragging then return end
@@ -41,6 +92,8 @@ local function movement()
     handle:SetShown(not not canMove)
     if preview then handle:SetText("Drag Poison Preview") else handle:SetText("Drag Poison Bar") end
     previewLabel:SetShown(preview ~= nil and not canMove)
+    pill:ClearAllPoints()
+    pill:SetPoint("TOP", bar, "BOTTOM", 0, canMove and -40 or preview and -32 or -16)
 end
 handle:SetScript("OnDragStart", function()
     if not InCombatLockdown() then bar:StartMoving(); bar.dragging = true end
@@ -100,6 +153,7 @@ for i, family in ipairs(addon.families) do
     row.count:SetPoint("RIGHT", -4, 0)
     row:SetScript("OnClick", function()
         prefs()[menu.slot].selected = family.key
+        addon.RefreshWarning()
         menu:Hide()
     end)
 end
@@ -107,6 +161,7 @@ end
 function addon.FiltersChanged(slot, family)
     local prefs = prefs()[slot]
     if prefs.hidden[family] and prefs.selected == family then prefs.selected = nil end
+    addon.RefreshWarning()
     renderMenu()
 end
 
@@ -136,7 +191,7 @@ local function prepare(button, mouse)
         UIErrorsFrame:AddMessage("Right-click this weapon to choose a poison.", 1, .8, .2)
         return
     end
-    stock = addon.ScanStock()
+    scanStock()
     local item = stock[prefs.selected]
     if not item then
         UIErrorsFrame:AddMessage("No usable rank of the selected poison in your bags.", 1, .8, .2)
@@ -161,6 +216,7 @@ local function afterClick(button, mouse)
             item.count = item.count - 1
             if item.count == 0 then stock[family] = nil end
             addon.RefreshEnchant(button)
+            addon.RefreshWarning()
         else
             UIErrorsFrame:AddMessage("Right-click to choose an available sample poison.", 1, .8, .2)
         end
@@ -173,7 +229,7 @@ local function afterClick(button, mouse)
     menu.slot = button.slot
     menu:ClearAllPoints()
     menu:SetPoint("BOTTOM", button, "TOP", 0, 4)
-    stock = preview and preview.stock or addon.ScanStock()
+    scanStock()
     menu:Show()
     renderMenu()
 end
@@ -230,7 +286,7 @@ end
 
 local function refresh()
     if not rogue and not preview then return end
-    stock = preview and preview.stock or addon.ScanStock()
+    scanStock()
     for _, slot in ipairs(slots) do
         local fallback = slot == 16 and "MainHand" or "SecondaryHand"
         hands[slot].icon:SetTexture(GetInventoryItemTexture("player", slot) or "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. fallback)
