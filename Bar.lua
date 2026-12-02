@@ -308,8 +308,39 @@ function addon.FormatDuration(seconds, mode)
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
+function addon.CreateMissingIndicator(parent)
+    local overlay = parent:CreateTexture(nil, "OVERLAY")
+    overlay:SetAllPoints()
+    overlay:SetColorTexture(1, .05, .05, .55)
+    overlay:Hide()
+    local animation = overlay:CreateAnimationGroup()
+    animation:SetLooping("BOUNCE")
+    local fade = animation:CreateAnimation("Alpha")
+    fade:SetFromAlpha(.15)
+    fade:SetToAlpha(.65)
+    fade:SetDuration(1.2)
+    return overlay, animation, fade
+end
+
+function addon.SetMissingIndicator(overlay, animation, fade, style, missing)
+    animation:Stop()
+    overlay:SetAlpha(1)
+    if not missing or not style or style == "off" then
+        overlay:Hide()
+        return
+    end
+    overlay:Show()
+    if style == "static" then
+        overlay:SetAlpha(.6)
+    else
+        fade:SetDuration(style == "aggressive" and .3 or 1.2)
+        animation:Play()
+    end
+end
+
 function addon.RefreshEnchant(button)
     local id, seconds
+    local known = true
     if preview then
         local coating = preview.applied[button.slot]
         if coating and coating.expires > GetTime() then
@@ -317,6 +348,7 @@ function addon.RefreshEnchant(button)
         end
     else
         local info = C_PaperDollInfo.GetTemporaryEnchantmentInfo(button.slot)
+        if issecretvalue(info) or (info and issecretvalue(info.enchantID)) then known = false end
         id = not issecretvalue(info) and info and not issecretvalue(info.enchantID) and addon.enchants[info.enchantID]
         if id and not issecretvalue(info.remainingTimeMs) then seconds = math.ceil(info.remainingTimeMs / 1000) end
     end
@@ -340,6 +372,12 @@ function addon.RefreshEnchant(button)
         end
     end
     button.chevron:SetShown(not not lower)
+    local missing = known and not id and (preview or (UnitLevel("player") >= 20 and equippedWeapon(button.slot)))
+    local style = prefs().missingStyle
+    if button.missingActive ~= missing or button.missingStyle ~= style then
+        addon.SetMissingIndicator(button.missing, button.missingAnimation, button.missingFade, style, missing)
+        button.missingActive, button.missingStyle = missing, style
+    end
     button.time:SetText(addon.FormatDuration(seconds, prefs().timerStyle))
 end
 
@@ -356,6 +394,7 @@ local function createHand(slot, index)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
+    b.missing, b.missingAnimation, b.missingFade = addon.CreateMissingIndicator(b)
     b.badge = b:CreateTexture(nil, "OVERLAY")
     b.badge:SetSize(19, 19)
     b.badge:SetPoint("TOPRIGHT")
