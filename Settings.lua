@@ -62,7 +62,7 @@ function addon.CreateSettings()
     local sampleBadge = sample:CreateTexture(nil, "OVERLAY")
     sampleBadge:SetSize(15, 15)
     sampleBadge:SetPoint("TOPRIGHT")
-    local timerPreview = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local timerPreview = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     timerPreview:SetPoint("TOPLEFT", 208, -144)
     local missingSample = CreateFrame("Frame", nil, panel)
     missingSample:SetSize(28, 28)
@@ -109,7 +109,7 @@ function addon.CreateSettings()
 
     local fallback = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     fallback:SetPoint("TOPLEFT", 280, -210)
-    local fallbackLabel = fallback:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local fallbackLabel = fallback:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     fallbackLabel:SetPoint("LEFT", fallback, "RIGHT", 2, 0)
     fallbackLabel:SetText("Use lower rank when unavailable")
     fallback:SetScript("OnClick", function(self)
@@ -236,5 +236,9 @@ function addon.CreateSettings()
     panel:SetScript("OnShow", addon.RefreshSettings)
     panel:SetScript("OnHide", function() missingAnimation:Stop(); missingOverlay:Hide() end)
     addon.RefreshSettings()
-    Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Basic Poison Bar"))
+    local hub = BasicSeriesSettings
+    if not (type(hub) == "table" and hub.version == 1 and type(hub.RegisterPanel) == "function"
+        and hub.RegisterPanel("BasicPoisonBar", panel, "Basic Poison Bar")) then
+        Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Basic Poison Bar"))
+    end
 end

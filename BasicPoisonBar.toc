@@ -1,7 +1,10 @@
 ## Interface: 16001
+## OptionalDeps: BasicSeriesSettings, BasicSeriesVisuals
+## X-BasicSeries: 1
+## X-BasicSeries-Group: Class utilities
 ## Title: Basic Poison Bar
 ## Notes: Select, apply, and track weapon poisons for each hand.
-## Version: 0.2.4
+## Version: 0.2.5
 ## SavedVariablesPerCharacter: BasicPoisonBarDB
 
 Poisons.lua

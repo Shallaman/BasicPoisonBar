@@ -1,6 +1,7 @@
 local _, addon = ...
 local rogue = select(2, UnitClass("player")) == "ROGUE"
 local preview
+local visuals
 local function prefs()
     return preview and preview.prefs or (rogue and BasicPoisonBarDB or nil)
 end
@@ -516,13 +517,22 @@ function addon.RefreshEnchant(button)
         end
     end
     button.chevron:SetShown(not not lower)
+    if button.tile then
+        local state = id and "active" or "inactive"
+        if button.tileState ~= state then
+            visuals.IconTileState(button.tile, state, false)
+            button.tileState = state
+        end
+    end
     local missing = known and not id and (preview or (UnitLevel("player") >= 20 and equippedWeapon(button.slot)))
     local style = prefs().missingStyle
     if button.missingActive ~= missing or button.missingStyle ~= style then
         addon.SetMissingIndicator(button.missing, button.missingAnimation, button.missingFade, style, missing)
         button.missingActive, button.missingStyle = missing, style
     end
-    button.time:SetText(addon.FormatDuration(seconds, prefs().timerStyle))
+    local duration = addon.FormatDuration(seconds, prefs().timerStyle)
+    button.time:SetText(duration)
+    if button.timeBacking then button.timeBacking:SetShown(duration ~= "") end
     updateVisibility(button, seconds, id ~= nil)
 end
 
@@ -546,6 +556,7 @@ local function createHand(slot, index)
     b.visual:EnableMouse(false)
     b.icon = b.visual:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
+    if visuals then b.tile = visuals.IconTile(b.visual, b.icon) end
     b.missing, b.missingAnimation, b.missingFade = addon.CreateMissingIndicator(b.visual)
     b.badge = b.visual:CreateTexture(nil, "OVERLAY")
     b.badge:SetSize(19, 19)
@@ -557,6 +568,11 @@ local function createHand(slot, index)
     b.chevron:Hide()
     b.time = b.visual:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.time:SetPoint("BOTTOM", 0, 1)
+    local font, fontSize = b.time:GetFont()
+    if font and fontSize then b.time:SetFont(font, fontSize, "OUTLINE") end
+    if visuals and type(visuals.AddTextBacking) == "function" then
+        b.timeBacking = visuals.AddTextBacking(b.time)
+    end
     local label = b.visual:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     label:SetPoint("TOP", b, "BOTTOM", 0, -1)
     label:SetText(slot == 16 and "MH" or "OH")
@@ -661,6 +677,11 @@ local function onEvent(_, event)
     if not ready then
         if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
         if rogue then BasicPoisonBarDB = BasicPoisonBarDB or {} end
+        local v, hub = BasicSeriesVisuals, BasicSeriesSettings
+        if type(v) == "table" and v.version == 1 and type(v.IconTile) == "function" and type(v.IconTileState) == "function"
+            and not (type(hub) == "table" and hub.version == 1 and type(hub.IsBasiclyEnabled) == "function" and hub.IsBasiclyEnabled() == false) then
+            visuals = v
+        end
         for i, slot in ipairs(slots) do
             if rogue then BasicPoisonBarDB[slot] = BasicPoisonBarDB[slot] or { hidden = {} } end
             createHand(slot, i)
